@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Controller Rover MQTT</title>
+  <script src="https://unpkg.com/mqtt/dist/mqtt.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      min-height: 100vh;
+      background: #090d16;
+      color: #f1f5f9;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      padding: 18px;
+    }
+
+    .container {
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .panel {
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .header h1 {
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      background: #1e293b;
+      color: #fbbf24;
+    }
+
+    .pill.online {
+      background: #052e16;
+      color: #4ade80;
+    }
+
+    .pill.error {
+      background: #450a0a;
+      color: #f87171;
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .fields {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 0.78rem;
+      color: #94a3b8;
+    }
+
+    .field input {
+      background: #090d16;
+      color: #f8fafc;
+      border: 1px solid #283548;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 0.88rem;
+    }
+
+    .field input:focus {
+      outline: none;
+      border-color: #38bdf8;
+    }
+
+    .btns {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    button {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      color: #ffffff;
+      background: #2563eb;
+    }
+
+    button.ghost {
+      background: #1e293b;
+      color: #e2e8f0;
+    }
+
+    button.danger {
+      background: #dc2626;
+    }
+
+    .drive-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      align-items: center;
+    }
+
+    @media (max-width: 640px) {
+      .drive-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .pad-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    #joy-area {
+      position: relative;
+      width: 230px;
+      height: 230px;
+      border-radius: 50%;
+      background: #090d16;
+      border: 2px solid #283548;
+      touch-action: none;
+    }
+
+    #joy-thumb {
+      position: absolute;
+      width: 70px;
+      height: 70px;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      border-radius: 50%;
+      background: #38bdf8;
+      box-shadow: 0 4px 16px rgba(56, 189, 248, 0.35);
+      pointer-events: none;
+    }
+
+    .hint {
+      font-size: 0.78rem;
+      color: #94a3b8;
+    }
+
+    .side-box {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .slider-top {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: #38bdf8;
+      cursor: pointer;
+    }
+
+    .monitor {
+      background: #090d16;
+      border: 1px solid #1f2937;
+      border-radius: 10px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.84rem;
+      color: #7dd3fc;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <section class="panel">
+      <div class="header">
+        <h1>TELECOMANDO ROVER MQTT</h1>
+        <div id="conn-pill" class="pill">
+          <span class="dot"></span>
+          <span id="conn-label">DISCONNESSO</span>
+        </div>
+      </div>
+
+      <div class="fields">
+        <label class="field">
+          <span>Host</span>
+          <input id="in-host" type="text" value="a8a1adbf.ala.eu-central-1.emqxsl.com" />
+        </label>
+        <label class="field">
+          <span>Porta WSS</span>
+          <input id="in-port" type="number" value="8084" />
+        </label>
+        <label class="field">
+          <span>Utente</span>
+          <input id="in-user" type="text" value="robot01" />
+        </label>
+        <label class="field">
+          <span>Password</span>
+          <input id="in-pass" type="password" value="hX6DufmxXDSbbSG" />
+        </label>
+        <label class="field">
+          <span>Topic</span>
+          <input id="in-topic" type="text" value="robot/robot01/cmd" />
+        </label>
+      </div>
+
+      <div class="btns">
+        <button id="btn-connect" type="button">CONNETTI AL ROBOT</button>
+        <button id="btn-disconnect" class="ghost" type="button">DISCONNETTI</button>
+        <button id="btn-stop" class="danger" type="button">STOP</button>
+      </div>
+    </section>
+
+    <section class="panel drive-grid">
+      <div class="pad-box">
+        <div id="joy-area">
+          <div id="joy-thumb"></div>
+        </div>
+        <div class="hint">Trascina per guidare — rilascia per fermare</div>
+      </div>
+
+      <div class="side-box">
+        <div class="slider-row">
+          <div class="slider-top">
+            <span>Velocità</span>
+            <span id="speed-out">100%</span>
+          </div>
+          <input id="in-speed" type="range" min="10" max="100" step="1" value="100" />
+        </div>
+
+        <div class="monitor">
+          <div>Assi: <span id="axes-out">X: 0.00 | Y: 0.00</span></div>
+          <div>Ultimo comando: <span id="cmd-out">STOP</span></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const CFG_KEY = "rover_mqtt_settings_v2";
+
+    const ui = {
+      pill: document.getElementById("conn-pill"),
+      label: document.getElementById("conn-label"),
+      host: document.getElementById("in-host"),
+      port: document.getElementById("in-port"),
+      user: document.getElementById("in-user"),
+      pass: document.getElementById("in-pass"),
+      topic: document.getElementById("in-topic"),
+      btnConnect: document.getElementById("btn-connect"),
+      btnDisconnect: document.getElementById("btn-disconnect"),
+      btnStop: document.getElementById("btn-stop"),
+      joyArea: document.getElementById("joy-area"),
+      joyThumb: document.getElementById("joy-thumb"),
+      speed: document.getElementById("in-speed"),
+      speedOut: document.getElementById("speed-out"),
+      axesOut: document.getElementById("axes-out"),
+      cmdOut: document.getElementById("cmd-out")
+    };
+
+    let mqttClient = null;
+    let userClosed = false;
+    let activeDrag = false;
+    let axisX = 0;
+    let axisY = 0;
+
+    function setPill(mode, text) {
+      ui.pill.classList.remove("online", "error");
+      if (mode) ui.pill.classList.add(mode);
+      ui.label.textContent = text;
+    }
+
+    function readConfig() {
+      const cfg = {
+        host: ui.host.value.trim(),
+        port: Number(ui.port.value) || 8084,
+        user: ui.user.value.trim(),
+        pass: ui.pass.value,
+        topic: ui.topic.value.trim(),
+        speed: Number(ui.speed.value) || 100
+      };
+      try {
+        localStorage.setItem(CFG_KEY, JSON.stringify(cfg));
+      } catch (_) {}
+      return cfg;
+    }
+
+    function restoreConfig() {
+      try {
+        const raw = localStorage.getItem(CFG_KEY);
+        if (!raw) return;
+        const cfg = JSON.parse(raw);
+        if (cfg.host) ui.host.value = cfg.host;
+        if (cfg.port) ui.port.value = cfg.port;
+        if (cfg.user) ui.user.value = cfg.user;
+        if (typeof cfg.pass === "string") ui.pass.value = cfg.pass;
+        if (cfg.topic) ui.topic.value = cfg.topic;
+        if (cfg.speed) {
+          ui.speed.value = cfg.speed;
+          ui.speedOut.textContent = `${cfg.speed}%`;
+        }
+      } catch (_) {}
+    }
+
+    function sendPayload(message) {
+      const topic = ui.topic.value.trim() || "robot/robot01/cmd";
+      ui.cmdOut.textContent = message;
+      if (mqttClient && mqttClient.connected) {
+        mqttClient.publish(topic, message, { qos: 0 });
+      }
+    }
+
+    function connectBroker() {
+      const cfg = readConfig();
+      userClosed = false;
+
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (_) {}
+        mqttClient = null;
+      }
+
+      setPill("", "CONNESSIONE...");
+      const brokerUrl = `wss://${cfg.host}:${cfg.port}/mqtt`;
+
+      mqttClient = mqtt.connect(brokerUrl, {
+        clientId: "rover_web_" + Math.random().toString(16).slice(2, 10),
+        username: cfg.user || undefined,
+        password: cfg.pass || undefined,
+        clean: true,
+        connectTimeout: 8000,
+        reconnectPeriod: 3000
+      });
+
+      mqttClient.on("connect", () => {
+        setPill("online", "CONNESSO");
+      });
+
+      mqttClient.on("reconnect", () => {
+        if (!userClosed) setPill("", "RICONNESSIONE...");
+      });
+
+      mqttClient.on("close", () => {
+        setPill("", userClosed ? "DISCONNESSO" : "CHIUSA");
+      });
+
+      mqttClient.on("error", (err) => {
+        setPill("error", "ERRORE");
+        console.error(err);
+      });
+    }
+
+    function disconnectBroker() {
+      userClosed = true;
+      sendPayload("STOP");
+      if (mqttClient) {
+        try { mqttClient.end(true); } catch (_) {}
+        mqttClient = null;
+      }
+      setPill("", "DISCONNESSO");
+    }
+
+    function renderThumb(nx, ny) {
+      const box = ui.joyArea.getBoundingClientRect();
+      const maxR = box.width * 0.35;
+      ui.joyThumb.style.transform = `translate(calc(-50% + ${nx * maxR}px), calc(-50% + ${ny * maxR}px))`;
+      ui.axesOut.textContent = `X: ${axisX.toFixed(2)} | Y: ${axisY.toFixed(2)}`;
+    }
+
+    function updateAxes(clientX, clientY) {
+      const box = ui.joyArea.getBoundingClientRect();
+      const cx = box.left + box.width / 2;
+      const cy = box.top + box.height / 2;
+      const maxR = box.width * 0.35;
+
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > maxR) {
+        dx = (dx / dist) * maxR;
+        dy = (dy / dist) * maxR;
+      }
+
+      const nx = dx / maxR;
+      const ny = dy / maxR;
+
+      axisX = Number(nx.toFixed(2));
+      axisY = Number((-ny).toFixed(2));
+      renderThumb(nx, ny);
+    }
+
+    function stopRover() {
+      activeDrag = false;
+      axisX = 0;
+      axisY = 0;
+      renderThumb(0, 0);
+      sendPayload("STOP");
+    }
+
+    ui.joyArea.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      activeDrag = true;
+      ui.joyArea.setPointerCapture(e.pointerId);
+      updateAxes(e.clientX, e.clientY);
+    });
+
+    ui.joyArea.addEventListener("pointermove", (e) => {
+      if (!activeDrag) return;
+      e.preventDefault();
+      updateAxes(e.clientX, e.clientY);
+    });
+
+    ui.joyArea.addEventListener("pointerup", (e) => {
+      e.preventDefault();
+      stopRover();
+    });
+
+    ui.joyArea.addEventListener("pointercancel", stopRover);
+
+    ui.speed.addEventListener("input", () => {
+      ui.speedOut.textContent = `${ui.speed.value}%`;
+      readConfig();
+    });
+
+    [ui.host, ui.port, ui.user, ui.pass, ui.topic].forEach((el) => {
+      el.addEventListener("change", readConfig);
+    });
+
+    ui.btnConnect.addEventListener("click", connectBroker);
+    ui.btnDisconnect.addEventListener("click", disconnectBroker);
+    ui.btnStop.addEventListener("click", stopRover);
+
+    setInterval(() => {
+      if (!activeDrag) return;
+      if (Math.abs(axisX) < 0.05 && Math.abs(axisY) < 0.05) {
+        sendPayload("STOP");
+      } else {
+        const spd = Number(ui.speed.value) || 100;
+        sendPayload(`JOY,${axisX},${axisY},${spd}`);
+      }
+    }, 100);
+
+    restoreConfig();
+  </script>
+</body>
+</html>
